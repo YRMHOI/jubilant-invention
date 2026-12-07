@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智慧 QR Code 點名系統</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap');
+    body {
+      font-family: 'Noto Sans TC', sans-serif;
+    }
+    #qrcode img, #qrcode canvas {
+      margin: 0 auto;
+      border-radius: 0.5rem;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+  <!-- ==================== 1. 手機端掃碼簽到畫面 ==================== -->
+  <div id="mobile-checkin-view" class="hidden min-h-screen bg-gradient-to-br from-indigo-600 via-blue-600 to-cyan-500 flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden">
+      <!-- 頂部標題區 -->
+      <div class="bg-slate-900 text-white p-6 text-center relative">
+        <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-indigo-500/20 text-indigo-300 mb-3">
+          <i data-lucide="qr-code" class="w-6 h-6"></i>
+        </div>
+        <h1 id="mobile-event-title" class="text-xl font-bold tracking-wide">活動點名簽到</h1>
+        <p class="text-slate-400 text-xs mt-1">場次代碼：<span id="mobile-session-badge" class="font-mono text-indigo-300 font-semibold">DEFAULT</span></p>
+      </div>
+
+      <!-- 簽到表單 -->
+      <div id="checkin-form-container" class="p-6 space-y-5">
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-1.5">
+            姓名 <span class="text-rose-500">*</span>
+          </label>
+          <input type="text" id="input-name" placeholder="請輸入您的真實姓名" required
+            class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none transition text-base" />
+        </div>
+
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-1.5">
+            備註事項 <span class="text-slate-400 font-normal text-xs">(選填)</span>
+          </label>
+          <input type="text" id="input-note" placeholder="例如：素食、晚到原因等"
+            class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none transition text-base" />
+        </div>
+
+        <button id="btn-submit-checkin" onclick="submitCheckin()"
+          class="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-bold rounded-xl shadow-lg shadow-indigo-200 transition flex items-center justify-center gap-2 text-base">
+          <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+          <span>確認完成點名</span>
+        </button>
+      </div>
+
+      <!-- 簽到成功收據 -->
+      <div id="checkin-success-container" class="hidden p-6 text-center space-y-5">
+        <div class="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
+          <i data-lucide="check" class="w-9 h-9 stroke-[2.5]"></i>
+        </div>
+        <div>
+          <h2 class="text-2xl font-bold text-slate-800">點名成功！</h2>
+          <p class="text-slate-500 text-sm mt-1">您的簽到紀錄已成功儲存</p>
+        </div>
+
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-left space-y-2.5 text-sm">
+          <div class="flex justify-between">
+            <span class="text-slate-500">活動名稱</span>
+            <span id="receipt-event" class="font-semibold text-slate-800"></span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-500">簽到姓名</span>
+            <span id="receipt-name" class="font-bold text-indigo-600"></span>
+          </div>
+          <div id="receipt-note-row" class="flex justify-between hidden">
+            <span class="text-slate-500">備註事項</span>
+            <span id="receipt-note" class="font-medium text-slate-700"></span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-500">簽到時間</span>
+            <span id="receipt-time" class="font-mono text-slate-700"></span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-500">場次代碼</span>
+            <span id="receipt-session" class="font-mono text-slate-500"></span>
+          </div>
+        </div>
+
+        <button onclick="resetMobileForm()"
+          class="w-full py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition text-sm">
+          幫下一位同行者點名
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 2. 主辦方管理後台畫面 ==================== -->
+  <div id="admin-dashboard-view" class="hidden">
+    <!-- 頂部導覽列 -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="bg-indigo-600 text-white p-2 rounded-xl shadow-sm">
+            <i data-lucide="qr-code" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h1 class="font-bold text-lg text-slate-900 leading-tight">智慧 QR Code 點名系統</h1>
+            <p class="text-xs text-slate-500 hidden sm:block">手機相機掃碼即時簽到・自動雲端同步與匯出</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2.5">
+          <span id="sync-status" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            即時同步中
+          </span>
+          <button onclick="openTestMobileModal()"
+            class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition">
+            <i data-lucide="smartphone" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">測試手機簽到畫面</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 主要內容區 -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+
+        <!-- 左側：場次設定與 QR Code 展示卡 -->
+        <div class="lg:col-span-4 space-y-6">
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-5">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h2 class="font-bold text-slate-800 flex items-center gap-2">
+                <i data-lucide="settings-2" class="w-4 h-4 text-indigo-600"></i>
+                場次與 QR Code 設定
+              </h2>
+            </div>
+
+            <div class="space-y-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">活動 / 課程名稱</label>
+                <input type="text" id="setting-event-name" value="2026 年度會議點名"
+                  oninput="updateQRCode()"
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none text-sm font-medium" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">場次代碼 (區分不同場次紀錄)</label>
+                <div class="flex gap-2">
+                  <input type="text" id="setting-session-id" value="SESSION-01"
+                    onchange="changeSession()"
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none text-sm font-mono uppercase" />
+                  <button onclick="generateRandomSession()" title="產生新場次代碼"
+                    class="px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition">
+                    <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- QR Code 顯示區塊 -->
+            <div class="bg-slate-50 border-2 border-dashed border-slate-200 rounded-2xl p-6 text-center space-y-4">
+              <div id="qrcode" class="bg-white p-3 rounded-xl shadow-sm inline-block"></div>
+              <div>
+                <p class="text-sm font-bold text-slate-800">請使用手機內建相機掃描</p>
+                <p class="text-xs text-slate-500 mt-0.5">無需下載 App，掃描後輸入姓名即可簽到</p>
+              </div>
+
+              <div class="pt-2 flex flex-col gap-2">
+                <button onclick="copyCheckinLink()"
+                  class="w-full py-2.5 px-4 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold rounded-xl text-xs transition flex items-center justify-center gap-1.5">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                  複製點名專屬網址
+                </button>
+                <button onclick="downloadQRCode()"
+                  class="w-full py-2.5 px-4 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-xs transition flex items-center justify-center gap-1.5">
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                  下載 QR Code 圖片 (PNG)
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右側：即時點名統計與紀錄表 -->
+        <div class="lg:col-span-8 space-y-6">
+          <!-- 統計卡片 -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
+              <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <i data-lucide="users" class="w-6 h-6"></i>
+              </div>
+              <div>
+                <p class="text-xs font-medium text-slate-500">已點名總人數</p>
+                <p id="stat-total-count" class="text-2xl font-bold text-slate-900">0</p>
+              </div>
+            </div>
+
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
+              <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <i data-lucide="clock" class="w-6 h-6"></i>
+              </div>
+              <div>
+                <p class="text-xs font-medium text-slate-500">最新簽到時間</p>
+                <p id="stat-latest-time" class="text-lg font-bold text-slate-900 font-mono">--:--:--</p>
+              </div>
+            </div>
+
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
+              <div class="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                <i data-lucide="user-check" class="w-6 h-6"></i>
+              </div>
+              <div>
+                <p class="text-xs font-medium text-slate-500">最新簽到人員</p>
+                <p id="stat-latest-name" class="text-lg font-bold text-slate-900 truncate max-w-[130px]">尚無紀錄</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 點名紀錄列表 -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div class="relative flex-1 max-w-xs">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                <input type="text" id="search-input" oninput="renderTable()" placeholder="搜尋姓名或備註..."
+                  class="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-300 focus:border-indigo-500 outline-none text-sm" />
+              </div>
+
+              <div class="flex items-center gap-2">
+                <button onclick="manualRefresh()" title="手動重新整理紀錄"
+                  class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-medium transition flex items-center gap-1.5">
+                  <i data-lucide="rotate-cw" class="w-4 h-4"></i>
+                  <span class="hidden sm:inline">重新整理</span>
+                </button>
+                <button onclick="exportCSV()"
+                  class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold shadow-sm transition flex items-center gap-1.5">
+                  <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                  匯出 Excel / CSV
+                </button>
+                <button onclick="clearSessionRecords()"
+                  class="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl text-sm font-medium transition flex items-center gap-1.5">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                  <span class="hidden sm:inline">清空</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    <th class="py-3.5 px-5 w-16">編號</th>
+                    <th class="py-3.5 px-5">姓名</th>
+                    <th class="py-3.5 px-5">備註</th>
+                    <th class="py-3.5 px-5">簽到時間</th>
+                    <th class="py-3.5 px-5 text-right w-20">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="records-tbody" class="divide-y divide-slate-100 text-sm">
+                  <!-- 由 JS 動態填入 -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </main>
+  </div>
+
+  <!-- 提示訊息 Toast -->
+  <div id="toast" class="fixed bottom-5 right-5 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl text-sm font-medium transform translate-y-20 opacity-0 transition-all duration-300 z-50 flex items-center gap-2">
+    <i data-lucide="info" class="w-4 h-4 text-indigo-400"></i>
+    <span id="toast-message">訊息提示</span>
+  </div>
+
+  <script>
+    // ==================== 系統核心狀態與設定 ====================
+    const urlParams = new URLSearchParams(window.location.search);
+    const isCheckinMode = urlParams.get('mode') === 'checkin';
+
+    // 使用公開免費的 JSON 儲存空間作為跨裝置即時同步（依場次代碼隔離），並搭配 localStorage 雙重備份
+    const CLOUD_API_BASE = 'https://kvdb.io/A2k9xP7mQ4wR8vN3jL6tB1/';
+    let records = [];
+    let qrCodeInstance = null;
+    let pollTimer = null;
+
+    // 初始化頁面
+    window.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+
+      if (isCheckinMode) {
+        initMobileMode();
+      } else {
+        initAdminMode();
+      }
+    });
+
+    // ==================== 手機簽到端邏輯 ====================
+    function initMobileMode() {
+      document.getElementById('mobile-checkin-view').classList.remove('hidden');
+      const eventName = urlParams.get('event') || '活動點名簽到';
+      const sessionId = (urlParams.get('session') || 'SESSION-01').toUpperCase();
+
+      document.getElementById('mobile-event-title').textContent = eventName;
+      document.getElementById('mobile-session-badge').textContent = sessionId;
+    }
+
+    async function submitCheckin() {
+      const nameInput = document.getElementById('input-name');
+      const noteInput = document.getElementById('input-note');
+      const btn = document.getElementById('btn-submit-checkin');
+
+      const name = nameInput.value.trim();
+      const note = noteInput.value.trim();
+
+      if (!name) {
+        alert('請輸入您的姓名！');
+        nameInput.focus();
+        return;
+      }
+
+      const eventName = urlParams.get('event') || '活動點名簽到';
+      const sessionId = (urlParams.get('session') || 'SESSION-01').toUpperCase();
+      const now = new Date();
+      const timeStr = now.toLocaleString('zh-TW', {
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+      });
+
+      const newRecord = {
+        id: 'REC_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+        name: name,
+        note: note,
+        timestamp: timeStr,
+        createdAt: now.getTime()
+      };
+
+      btn.disabled = true;
+      btn.innerHTML = '<span>傳送資料中...</span>';
+
+      try {
+        // 1. 讀取該場次現有雲端紀錄並寫入
+        const cloudKey = encodeURIComponent('qr_att_' + sessionId);
+        let existing = [];
+        try {
+          const res = await fetch(CLOUD_API_BASE + cloudKey);
+          if (res.ok) {
+            existing = await res.json();
+            if (!Array.isArray(existing)) existing = [];
+          }
+        } catch (e) {}
+
+        existing.push(newRecord);
+
+        await fetch(CLOUD_API_BASE + cloudKey, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(existing)
+        });
+
+        // 2. 同步存入同瀏覽器 localStorage（供單機測試用）
+        saveLocalRecords(sessionId, existing);
+
+        // 顯示收據
+        document.getElementById('receipt-event').textContent = eventName;
+        document.getElementById('receipt-name').textContent = name;
+        document.getElementById('receipt-time').textContent = timeStr;
+        document.getElementById('receipt-session').textContent = sessionId;
+
+        if (note) {
+          document.getElementById('receipt-note').textContent = note;
+          document.getElementById('receipt-note-row').classList.remove('hidden');
+        } else {
+          document.getElementById('receipt-note-row').classList.add('hidden');
+        }
+
+        document.getElementById('checkin-form-container').classList.add('hidden');
+        document.getElementById('checkin-success-container').classList.remove('hidden');
+      } catch (err) {
+        alert('網路連線異常，請再試一次！');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i data-lucide="check-circle-2" class="w-5 h-5"></i><span>確認完成點名</span>';
+        lucide.createIcons();
+      }
+    }
+
+    function resetMobileForm() {
+      document.getElementById('input-name').value = '';
+      document.getElementById('input-note').value = '';
+      document.getElementById('checkin-success-container').classList.add('hidden');
+      document.getElementById('checkin-form-container').classList.remove('hidden');
+    }
+
+    // ==================== 主辦方後台邏輯 ====================
+    function initAdminMode() {
+      document.getElementById('admin-dashboard-view').classList.remove('hidden');
+
+      // 恢復上次設定
+      const savedEvent = localStorage.getItem('qr_admin_event');
+      const savedSession = localStorage.getItem('qr_admin_session');
+      if (savedEvent) document.getElementById('setting-event-name').value = savedEvent;
+      if (savedSession) document.getElementById('setting-session-id').value = savedSession;
+
+      updateQRCode();
+      fetchRecords();
+
+      // 每 3 秒自動同步最新手機掃碼結果
+      pollTimer = setInterval(fetchRecords, 3000);
+    }
+
+    function getCheckinUrl() {
+      const eventName = document.getElementById('setting-event-name').value.trim() || '活動點名';
+      const sessionId = document.getElementById('setting-session-id').value.trim().toUpperCase() || 'SESSION-01';
+      const baseUrl = window.location.origin + window.location.pathname;
+      return `${baseUrl}?mode=checkin&session=${encodeURIComponent(sessionId)}&event=${encodeURIComponent(eventName)}`;
+    }
+
+    function updateQRCode() {
+      const eventName = document.getElementById('setting-event-name').value.trim();
+      const sessionId = document.getElementById('setting-session-id').value.trim().toUpperCase();
+      localStorage.setItem('qr_admin_event', eventName);
+      localStorage.setItem('qr_admin_session', sessionId);
+
+      const url = getCheckinUrl();
+      const container = document.getElementById('qrcode');
+      container.innerHTML = '';
+
+      qrCodeInstance = new QRCode(container, {
+        text: url,
+        width: 210,
+        height: 210,
+        colorDark: '#0f172a',
+        colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.M
+      });
+    }
+
+    function changeSession() {
+      const input = document.getElementById('setting-session-id');
+      input.value = input.value.trim().toUpperCase() || 'SESSION-01';
+      updateQRCode();
+      fetchRecords();
+      showToast(`已切換至場次：${input.value}`);
+    }
+
+    function generateRandomSession() {
+      const randomCode = 'S' + Math.floor(1000 + Math.random() * 9000);
+      document.getElementById('setting-session-id').value = randomCode;
+      changeSession();
+    }
+
+    async function fetchRecords() {
+      const sessionId = document.getElementById('setting-session-id').value.trim().toUpperCase() || 'SESSION-01';
+      const cloudKey = encodeURIComponent('qr_att_' + sessionId);
+
+      try {
+        const res = await fetch(CLOUD_API_BASE + cloudKey);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            records = data;
+            saveLocalRecords(sessionId, records);
+          }
+        } else if (res.status === 404) {
+          records = getLocalRecords(sessionId);
+        }
+      } catch (e) {
+        records = getLocalRecords(sessionId);
+      }
+
+      renderTable();
+    }
+
+    function manualRefresh() {
+      fetchRecords();
+      showToast('已更新最新點名紀錄');
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('records-tbody');
+      const keyword = document.getElementById('search-input').value.trim().toLowerCase();
+
+      // 更新統計資訊
+      document.getElementById('stat-total-count').textContent = records.length;
+      if (records.length > 0) {
+        const latest = records[records.length - 1];
+        document.getElementById('stat-latest-time').textContent = latest.timestamp.split(' ')[1] || latest.timestamp;
+        document.getElementById('stat-latest-name').textContent = latest.name;
+      } else {
+        document.getElementById('stat-latest-time').textContent = '--:--:--';
+        document.getElementById('stat-latest-name').textContent = '尚無紀錄';
+      }
+
+      const filtered = records
+        .map((item, idx) => ({ ...item, index: idx + 1 }))
+        .filter(item =>
+          item.name.toLowerCase().includes(keyword) ||
+          (item.note && item.note.toLowerCase().includes(keyword))
+        )
+        .reverse(); // 最新簽到顯示在最上方
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="5" class="py-12 text-center text-slate-400">
+              <div class="flex flex-col items-center justify-center gap-2">
+                <i data-lucide="inbox" class="w-8 h-8 text-slate-300"></i>
+                <p>目前尚無點名紀錄，請讓參與者掃描左側 QR Code 簽到</p>
+              </div>
+            </td>
+          </tr>
+        `;
+        lucide.createIcons();
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(item => `
+        <tr class="hover:bg-slate-50 transition">
+          <td class="py-3.5 px-5 font-mono text-slate-500">#${item.index}</td>
+          <td class="py-3.5 px-5 font-bold text-slate-800">${escapeHtml(item.name)}</td>
+          <td class="py-3.5 px-5 text-slate-600">${item.note ? escapeHtml(item.note) : '<span class="text-slate-300">-</span>'}</td>
+          <td class="py-3.5 px-5 font-mono text-xs text-slate-500">${escapeHtml(item.timestamp)}</td>
+          <td class="py-3.5 px-5 text-right">
+            <button onclick="deleteRecord('${item.id}')" title="刪除此筆紀錄"
+              class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition">
+              <i data-lucide="trash" class="w-4 h-4"></i>
+            </button>
+          </td>
+        </tr>
+      `).join('');
+
+      lucide.createIcons();
+    }
+
+    async function deleteRecord(id) {
+      if (!confirm('確定要刪除這筆點名紀錄嗎？')) return;
+      const sessionId = document.getElementById('setting-session-id').value.trim().toUpperCase();
+      records = records.filter(r => r.id !== id);
+      await syncRecordsToCloud(sessionId, records);
+      renderTable();
+      showToast('已刪除該筆紀錄');
+    }
+
+    async function clearSessionRecords() {
+      if (records.length === 0) return;
+      if (!confirm('確定要清空目前場次的所有點名紀錄嗎？此動作無法復原！')) return;
+      const sessionId = document.getElementById('setting-session-id').value.trim().toUpperCase();
+      records = [];
+      await syncRecordsToCloud(sessionId, []);
+      renderTable();
+      showToast('已清空本場次所有紀錄');
+    }
+
+    async function syncRecordsToCloud(sessionId, data) {
+      saveLocalRecords(sessionId, data);
+      const cloudKey = encodeURIComponent('qr_att_' + sessionId);
+      try {
+        await fetch(CLOUD_API_BASE + cloudKey, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+      } catch (e) {}
+    }
+
+    function saveLocalRecords(sessionId, data) {
+      localStorage.setItem('qr_records_' + sessionId, JSON.stringify(data));
+    }
+
+    function getLocalRecords(sessionId) {
+      try {
+        return JSON.parse(localStorage.getItem('qr_records_' + sessionId)) || [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    // ==================== 匯出與工具功能 ====================
+    function exportCSV() {
+      if (records.length === 0) {
+        showToast('目前沒有可匯出的紀錄');
+        return;
+      }
+
+      const eventName = document.getElementById('setting-event-name').value.trim() || '活動點名';
+      const sessionId = document.getElementById('setting-session-id').value.trim().toUpperCase();
+
+      const headers = ['活動名稱', '場次代碼', '編號', '姓名', '備註', '簽到時間'];
+      const rows = records.map((r, i) => [
+        `"${eventName.replace(/"/g, '""')}"`,
+        `"${sessionId}"`,
+        i + 1,
+        `"${r.name.replace(/"/g, '""')}"`,
+        `"${(r.note || '').replace(/"/g, '""')}"`,
+        `"${r.timestamp}"`
+      ]);
+
+      const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `點名紀錄_${sessionId}_${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      showToast('已成功匯出 Excel / CSV 檔案');
+    }
+
+    function copyCheckinLink() {
+      const url = getCheckinUrl();
+      navigator.clipboard.writeText(url).then(() => {
+        showToast('已複製手機點名專屬網址！');
+      });
+    }
+
+    function downloadQRCode() {
+      const canvas = document.querySelector('#qrcode canvas');
+      if (!canvas) return;
+      const sessionId = document.getElementById('setting-session-id').value.trim().toUpperCase();
+      const link = document.createElement('a');
+      link.download = `點名QRCode_${sessionId}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      showToast('已下載 QR Code 圖片');
+    }
+
+    function openTestMobileModal() {
+      window.open(getCheckinUrl(), '_blank', 'width=420,height=740');
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-message').textContent = msg;
+      toast.classList.remove('translate-y-20', 'opacity-0');
+      setTimeout(() => {
+        toast.classList.add('translate-y-20', 'opacity-0');
+      }, 2800);
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+  </script>
+</body>
+</html>
